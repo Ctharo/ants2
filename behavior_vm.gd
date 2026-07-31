@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Executes a compiled program (§3.4 step 5).
 ##
-## ONE pass per ant produces all three output sets. The slot array is shared
+## ONE pass per ant produces all output sets. The slot array is shared
 ## scratch reused across ants; only timing and memory state is per-ant and
 ## persistent. Slots [0, hoisted_count) are colony-scope and are evaluated once
 ## per tick by `evaluate_colony()` before any ant runs — they are never
@@ -40,6 +40,11 @@ var action_param_a: Vector2 = Vector2.ZERO
 var action_param_b: Vector2 = Vector2.ZERO
 var emitter_rate: PackedFloat32Array = PackedFloat32Array()
 var posture_value: PackedFloat32Array = PackedFloat32Array()
+## Sum of every active influence's (direction * weight) this tick. Parallel and
+## additive, unlike `selected_rule` — see "How movement actually works" in the
+## design doc. Vector2.ZERO if no influence had both a defined direction and a
+## defined weight; that is the "no clue" case, not a request to hold zero pull.
+var movement: Vector2 = Vector2.ZERO
 
 var _ant_count: int = 0
 
@@ -103,6 +108,23 @@ func evaluate_ant(ant_index: int) -> void:
 	for p: int in range(prog.posture_slot.size()):
 		var ps: int = prog.posture_slot[p]
 		posture_value[p] = slot_x[ps] if (ps >= 0 and slot_def[ps] == 1) else 0.0
+
+	# Movement influences: parallel, weighted, summed — never exclusive and
+	# never first-match. A thrashing resultant, because two influences fight
+	# every tick, is a real physically-costed outcome (paid for through the
+	# sim's shared speed/turn budget), not something arbitrated away here.
+	# An influence with an undefined direction or an undefined weight drops out
+	# of the sum entirely rather than contributing zero — same "undefined
+	# propagates, never substitutes a default" rule as everywhere else in this
+	# VM (§4.4). An ant with no home trail truly has no home vector; it does
+	# not have a home vector of length zero that happens not to move it.
+	movement = Vector2.ZERO
+	for k: int in range(prog.influence_direction_slot.size()):
+		var ds: int = prog.influence_direction_slot[k]
+		var ws: int = prog.influence_weight_slot[k]
+		if ds < 0 or ws < 0 or slot_def[ds] == 0 or slot_def[ws] == 0:
+			continue
+		movement += Vector2(slot_x[ds], slot_y[ds]) * slot_x[ws]
 
 
 func _slot_vec(slot: int) -> Vector2:
@@ -222,6 +244,33 @@ func _eval_pure(slot: int, op: int, base: int, count: int) -> void:
 		Opcodes.Op.VDOT:
 			slot_x[slot] = slot_x[prog.operands[base]] * slot_x[prog.operands[base + 1]] \
 				+ slot_y[prog.operands[base]] * slot_y[prog.operands[base + 1]]
+		# Scalar arithmetic — the counterpart to the vector ops above. Divide by
+		# zero resolves to 0.0, not inf/nan, matching the compile-time fold in
+		# BehaviourCompiler so a weight function behaves identically whether or
+		# not its inputs happened to be constant.
+		Opcodes.Op.ADD:
+			slot_x[slot] = slot_x[prog.operands[base]] + slot_x[prog.operands[base + 1]]
+		Opcodes.Op.SUB:
+			slot_x[slot] = slot_x[prog.operands[base]] - slot_x[prog.operands[base + 1]]
+		Opcodes.Op.MUL:
+			slot_x[slot] = slot_x[prog.operands[base]] * slot_x[prog.operands[base + 1]]
+		Opcodes.Op.DIV:
+			var divisor: float = slot_x[prog.operands[base + 1]]
+			slot_x[slot] = (slot_x[prog.operands[base]] / divisor) if divisor != 0.0 else 0.0
+		Opcodes.Op.CLAMP:
+			slot_x[slot] = clampf(
+				slot_x[prog.operands[base]],
+				slot_x[prog.operands[base + 1]],
+				slot_x[prog.operands[base + 2]],
+			)
+		Opcodes.Op.LERP:
+			slot_x[slot] = lerpf(
+				slot_x[prog.operands[base]],
+				slot_x[prog.operands[base + 1]],
+				slot_x[prog.operands[base + 2]],
+			)
+		Opcodes.Op.NEG:
+			slot_x[slot] = -slot_x[prog.operands[base]]
 		_:
 			slot_def[slot] = 0
 
@@ -303,7 +352,10 @@ func _eval_memory(slot: int, op: int, base: int, count: int, ant: int, defined: 
 
 	match op:
 		Opcodes.Op.EMA:
-			var alpha: float = prog.param_x[slot]
+			# FIX: the original had `alpha` declared twice in this scope (once
+			# from a leftover `param_x` read, once from the half-life formula) —
+			# a GDScript compile error, not a runtime bug. Only the half-life
+			# form is needed.
 			var half_life: float = maxf(prog.param_x[slot], 0.0001)
 			var alpha: float = 1.0 - pow(0.5, DT / half_life)
 			if state[sb + 2] < 0.5:

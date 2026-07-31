@@ -5,21 +5,19 @@ extends RefCounted
 ## Dictionary, no string lookup, no object graph. This is the only thing the
 ## runtime ever sees.
 ##
-## ONE program covers rules, emitters AND postural outputs, sharing a single slot
-## array and a single topological order. Splitting them would let a timing or
-## memory node referenced by two of them advance twice per tick and produce
-## durations that do not match what the player specified (§3.4).
+## ONE program covers rules, emitters, postural outputs AND movement influences,
+## sharing a single slot array and a single topological order. Splitting them
+## would let a timing or memory node referenced by two of them advance twice per
+## tick and produce durations that do not match what the player specified (§3.4).
 
 # --- Instruction stream, one entry per slot ---
 var op: PackedInt32Array = PackedInt32Array()
 var operand_start: PackedInt32Array = PackedInt32Array()
 var operand_count: PackedInt32Array = PackedInt32Array()
 var operands: PackedInt32Array = PackedInt32Array()
-
 var param_x: PackedFloat32Array = PackedFloat32Array()   ## literal / duration / half-life
 var param_y: PackedFloat32Array = PackedFloat32Array()   ## vector literal y
 var param_i: PackedInt32Array = PackedInt32Array()       ## var slot / lookback / window ticks
-
 var slot_type: PackedInt32Array = PackedInt32Array()
 var dep_mask: PackedInt32Array = PackedInt32Array()      ## bitmask over VarRegistry.Channel
 
@@ -54,6 +52,14 @@ var emitter_rate_slot: PackedInt32Array = PackedInt32Array()
 var posture_output: PackedInt32Array = PackedInt32Array()
 var posture_slot: PackedInt32Array = PackedInt32Array()
 
+## Movement influences: parallel, weighted, summed — never exclusive and never
+## first-match, unlike the rule list above. Direction and weight are two
+## independent slots per influence, joined only by list position; either can be
+## undefined on a given tick (missing sense, degenerate gradient) without
+## disturbing the others. See "How movement actually works" in the design doc.
+var influence_direction_slot: PackedInt32Array = PackedInt32Array()  ## VECTOR
+var influence_weight_slot: PackedInt32Array = PackedInt32Array()     ## FLOAT
+
 # --- Diagnostics, shown to the player ---
 var errors: PackedStringArray = PackedStringArray()
 var warnings: PackedStringArray = PackedStringArray()
@@ -84,6 +90,7 @@ func summary() -> String:
 	lines.append("static cost/tick/ant: %d   variables read: %d   antennae: %s" % [
 		static_cost, var_keys.size(), "symmetric" if antenna_symmetric else "ASYMMETRIC",
 	])
+	lines.append("influences: %d" % influence_direction_slot.size())
 	for e: String in errors:
 		lines.append("ERROR   " + e)
 	for w: String in warnings:

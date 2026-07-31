@@ -28,6 +28,10 @@ enum Op {
 
 	VEC_CONST = 50, FROM_ANGLE = 51, VADD = 52, VSUB = 53, VSCALE = 54,
 	VROTATE = 55, VNORMALIZE = 56, VLENGTH = 57, VANGLE = 58, VDOT = 59,
+
+	# Plain scalar arithmetic — the counterpart to the vector ops above.
+	# Separate range (60s) so nothing above had to be renumbered.
+	ADD = 60, SUB = 61, MUL = 62, DIV = 63, CLAMP = 64, LERP = 65, NEG = 66,
 }
 
 const ARITY_VARIADIC: int = -1
@@ -77,6 +81,16 @@ const TABLE: Dictionary = {
 	Op.VLENGTH:    {"min": 1, "max": 1, "type": VType.FLOAT,  "cost": 1, "state": 0},
 	Op.VANGLE:     {"min": 1, "max": 1, "type": VType.FLOAT,  "cost": 1, "state": 0},
 	Op.VDOT:       {"min": 2, "max": 2, "type": VType.FLOAT,  "cost": 1, "state": 0},
+
+	# Scalar arithmetic. All FLOAT in, FLOAT out — a weight function is built
+	# from exactly these plus the comparisons/booleans above.
+	Op.ADD:   {"min": 2, "max": 2, "type": VType.FLOAT, "cost": 1, "state": 0},
+	Op.SUB:   {"min": 2, "max": 2, "type": VType.FLOAT, "cost": 1, "state": 0},
+	Op.MUL:   {"min": 2, "max": 2, "type": VType.FLOAT, "cost": 1, "state": 0},
+	Op.DIV:   {"min": 2, "max": 2, "type": VType.FLOAT, "cost": 1, "state": 0},
+	Op.CLAMP: {"min": 3, "max": 3, "type": VType.FLOAT, "cost": 1, "state": 0},
+	Op.LERP:  {"min": 3, "max": 3, "type": VType.FLOAT, "cost": 1, "state": 0},
+	Op.NEG:   {"min": 1, "max": 1, "type": VType.FLOAT, "cost": 1, "state": 0},
 }
 
 const NAMES: Dictionary = {
@@ -91,6 +105,8 @@ const NAMES: Dictionary = {
 	Op.VSUB: "sub", Op.VSCALE: "scale", Op.VROTATE: "rotate",
 	Op.VNORMALIZE: "normalize", Op.VLENGTH: "length", Op.VANGLE: "angle",
 	Op.VDOT: "dot",
+	Op.ADD: "add", Op.SUB: "sub", Op.MUL: "mul", Op.DIV: "div",
+	Op.CLAMP: "clamp", Op.LERP: "lerp", Op.NEG: "neg",
 }
 
 
@@ -118,6 +134,10 @@ static func is_memory(op: int) -> bool:
 
 static func is_windowed(op: int) -> bool:
 	return op == Op.MIN_OVER or op == Op.MAX_OVER
+
+
+static func is_arithmetic(op: int) -> bool:
+	return op >= Op.ADD and op <= Op.NEG
 
 
 ## Memory ops return whatever their input is (§4.9). Everything else has a fixed

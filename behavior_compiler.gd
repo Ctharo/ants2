@@ -40,12 +40,16 @@ var _stateful_below: PackedByteArray = PackedByteArray()
 ## param_a: NodeData|null, param_b: NodeData|null}.
 ## `emitters` is an Array of {condition: NodeData, channel: int, rate: NodeData}.
 ## `posture` is an Array of {output: int, value: NodeData}.
+## `influences` is an Array of {direction: NodeData, weight: NodeData}. Parallel
+## and summed, never exclusive — an ant's movement is whatever these vectors add
+## up to, not a choice between them (design doc, "How movement actually works").
 func compile(
 	registry: VarRegistry,
 	rules: Array,
 	emitters: Array,
 	posture: Array,
-	movement_speed: float = 40.0
+	movement_speed: float = 40.0,
+	influences: Array = []
 ) -> BehaviourProgram:
 	_reg = registry
 	_prog = BehaviourProgram.new()
@@ -80,6 +84,16 @@ func compile(
 			# keeps the gradient solve at two precomputed reciprocals. Driving it
 			# forces the full 3x3 inverse per ant per tick (§5.6, §6.4).
 			_prog.antenna_symmetric = false
+
+	for inf: Dictionary in influences:
+		# Direction and weight are emitted and type-checked independently, then
+		# joined only by list position — an influence with a broken weight still
+		# reports its own error and does not block the direction from compiling,
+		# same as a rule's param_a failing does not block its condition.
+		var dir_slot: int = _emit_typed(inf.get("direction") as NodeData, Opcodes.VType.VECTOR, "influence direction")
+		var weight_slot: int = _emit_typed(inf.get("weight") as NodeData, Opcodes.VType.FLOAT, "influence weight")
+		_prog.influence_direction_slot.append(dir_slot)
+		_prog.influence_weight_slot.append(weight_slot)
 
 	_allocate_state()
 	_hoist()
@@ -195,6 +209,9 @@ func _vector_input_allowed(op: int, index: int) -> bool:
 			return index == 0
 		Opcodes.Op.VNORMALIZE, Opcodes.Op.VLENGTH, Opcodes.Op.VANGLE:
 			return true
+	# ADD/SUB/MUL/DIV/CLAMP/LERP/NEG are not listed here, so they fall through
+	# to false — a vector into any scalar-arithmetic input is a compile error,
+	# same as it would be into a comparison (§4.3).
 	return false
 
 
@@ -291,6 +308,23 @@ func _eval_pure(node: NodeData, xs: PackedFloat32Array, ys: PackedFloat32Array) 
 			return {"ok": true, "x": xs[0] * xs[1] + ys[0] * ys[1], "y": 0.0, "type": Opcodes.VType.FLOAT}
 		Opcodes.Op.VLENGTH:
 			return {"ok": true, "x": Vector2(xs[0], ys[0]).length(), "y": 0.0, "type": Opcodes.VType.FLOAT}
+		# Scalar arithmetic — the counterpart to the vector ops above. Divide by
+		# zero folds to 0.0, not inf/nan, so a constant-folded weight function
+		# can never hand the determinism check in §3.1 a non-finite float.
+		Opcodes.Op.ADD:
+			return {"ok": true, "x": xs[0] + xs[1], "y": 0.0, "type": Opcodes.VType.FLOAT}
+		Opcodes.Op.SUB:
+			return {"ok": true, "x": xs[0] - xs[1], "y": 0.0, "type": Opcodes.VType.FLOAT}
+		Opcodes.Op.MUL:
+			return {"ok": true, "x": xs[0] * xs[1], "y": 0.0, "type": Opcodes.VType.FLOAT}
+		Opcodes.Op.DIV:
+			return {"ok": true, "x": (xs[0] / xs[1] if xs[1] != 0.0 else 0.0), "y": 0.0, "type": Opcodes.VType.FLOAT}
+		Opcodes.Op.CLAMP:
+			return {"ok": true, "x": clampf(xs[0], xs[1], xs[2]), "y": 0.0, "type": Opcodes.VType.FLOAT}
+		Opcodes.Op.LERP:
+			return {"ok": true, "x": lerpf(xs[0], xs[1], xs[2]), "y": 0.0, "type": Opcodes.VType.FLOAT}
+		Opcodes.Op.NEG:
+			return {"ok": true, "x": -xs[0], "y": 0.0, "type": Opcodes.VType.FLOAT}
 	# from_angle, rotate, normalize and angle all go through libm. Folding them
 	# at compile time is fine for determinism (it happens once, at load) but the
 	# runtime versions are the ones flagged in §3.1.
@@ -507,12 +541,25 @@ func _permute(order: PackedInt32Array, remap: PackedInt32Array) -> void:
 	_remap_outputs(_prog.emitter_condition_slot, remap)
 	_remap_outputs(_prog.emitter_rate_slot, remap)
 	_remap_outputs(_prog.posture_slot, remap)
+	_remap_outputs(_prog.influence_direction_slot, remap)
+	_remap_outputs(_prog.influence_weight_slot, remap)
 
 
 func _remap_outputs(list: PackedInt32Array, remap: PackedInt32Array) -> void:
 	for i: int in range(list.size()):
 		if list[i] >= 0:
 			list[i] = remap[list[i]]
+
+
+func _type_name(t: int) -> String:
+	match t:
+		Opcodes.VType.BOOL:
+			return "bool"
+		Opcodes.VType.FLOAT:
+			return "float"
+		Opcodes.VType.VECTOR:
+			return "vector"
+	return "?"
 
 
 func _finalise_diagnostics() -> void:
@@ -543,3 +590,5 @@ func _finalise_diagnostics() -> void:
 
 	if _prog.rule_condition_slot.is_empty():
 		_prog.warnings.append("no rules — every ant will fall through to IDLE")
+	if _prog.influence_direction_slot.is_empty():
+		_prog.warnings.append("no influences — every ant will hold heading and coast, never steering toward anything")
