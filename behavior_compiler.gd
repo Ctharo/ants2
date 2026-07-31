@@ -18,7 +18,7 @@ extends RefCounted
 ## Diagnostics come out of the same pass, including the timescale check that
 ## finding 14 in the harness README argues for.
 
-const TICKS_PER_SECOND: float = 60.0
+const TICKS_PER_SECOND: float = SimTime.TICKS_PER_SECOND
 const WINDOW_CAP_TICKS: int = 240
 
 enum Posture { SPLAY = 0, REACH = 1, SKEW = 2 }

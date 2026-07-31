@@ -13,7 +13,7 @@ extends RefCounted
 ## Ants are indices into parallel packed columns (§3.2). Nothing here extends
 ## Node, so the whole thing runs headless.
 
-const TICK_DT: float = 1.0 / 60.0
+const TICK_DT: float = SimTime.DT
 const TICKS_PER_FIELD_STEP: int = 3
 const FIELD_DT: float = TICK_DT * float(TICKS_PER_FIELD_STEP)
 const CH_FOOD: int = 0

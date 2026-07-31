@@ -14,7 +14,7 @@ extends RefCounted
 ## in dependency order and every reference to a deduplicated subtree points at
 ## the same slot.
 
-const DT: float = 1.0 / 60.0
+const DT: float = SimTime.DT
 const TRUTHY: float = 0.000001
 
 var prog: BehaviourProgram = null
@@ -303,6 +303,7 @@ func _eval_memory(slot: int, op: int, base: int, count: int, ant: int, defined: 
 
 	match op:
 		Opcodes.Op.EMA:
+			var alpha: float = prog.param_x[slot]
 			var half_life: float = maxf(prog.param_x[slot], 0.0001)
 			var alpha: float = 1.0 - pow(0.5, DT / half_life)
 			if state[sb + 2] < 0.5:

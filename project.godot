@@ -1,25 +1,22 @@
-; Ant Colony Simulator — sensing harness
-; Godot 4.x project. Run the main scene for the interactive rig, or run
-; scripts/sweep_cli.gd headless for the ODOR_MIN bake-off.
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
+
+[animation]
+
+compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 [application]
 
 config/name="Ant Sensing Harness"
 run/main_scene="res://scenes/harness.tscn"
-config/features=PackedStringArray("4.3", "GL Compatibility")
-
-[display]
-
-window/size/viewport_width=1600
-window/size/viewport_height=900
-
-[rendering]
-
-renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="gl_compatibility"
-textures/canvas_textures/default_texture_filter=0
+config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [debug]
 
@@ -30,3 +27,14 @@ gdscript/warnings/unsafe_method_access=1
 gdscript/warnings/unsafe_cast=1
 gdscript/warnings/unsafe_call_argument=1
 gdscript/warnings/return_value_discarded=1
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
